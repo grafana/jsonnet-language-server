@@ -152,6 +152,11 @@ func (s *Server) parseExtVars(unparsed interface{}) (map[string]string, error) {
 	return extVars, nil
 }
 
+// MaxNativeFunctionParams is the largest parameter count accepted for a
+// declared native function. registerNativeStubs allocates one identifier per
+// parameter, so the count has to be bounded.
+const MaxNativeFunctionParams = 64
+
 // ParseNativeFunction parses a command line native function spec of the form
 // "name" or "name:parameters", where parameters is the number of arguments the
 // function takes (zero when omitted).
@@ -164,8 +169,8 @@ func ParseNativeFunction(spec string) (string, int, error) {
 		return name, 0, nil
 	}
 	n, err := strconv.Atoi(count)
-	if err != nil || n < 0 {
-		return "", 0, fmt.Errorf("invalid native function %q: parameter count must be a non-negative integer", spec)
+	if err != nil || n < 0 || n > MaxNativeFunctionParams {
+		return "", 0, fmt.Errorf("invalid native function %q: parameter count must be an integer between 0 and %d", spec, MaxNativeFunctionParams)
 	}
 	return name, n, nil
 }
@@ -183,6 +188,9 @@ func parseNativeFunctions(unparsed interface{}) (map[string]int, error) {
 		case int:
 			count = v
 		case float64:
+			if v < 0 || v > MaxNativeFunctionParams {
+				return nil, fmt.Errorf("unsupported settings value for native_functions.%s. expected an integer between 0 and %d. got: %v", name, MaxNativeFunctionParams, v)
+			}
 			if v != float64(int(v)) {
 				return nil, fmt.Errorf("unsupported settings value for native_functions.%s. expected integer. got: %v", name, v)
 			}
@@ -190,8 +198,8 @@ func parseNativeFunctions(unparsed interface{}) (map[string]int, error) {
 		default:
 			return nil, fmt.Errorf("unsupported settings value for native_functions.%s. expected integer. got: %T", name, value)
 		}
-		if count < 0 {
-			return nil, fmt.Errorf("unsupported settings value for native_functions.%s. expected a non-negative integer. got: %d", name, count)
+		if count < 0 || count > MaxNativeFunctionParams {
+			return nil, fmt.Errorf("unsupported settings value for native_functions.%s. expected an integer between 0 and %d. got: %d", name, MaxNativeFunctionParams, count)
 		}
 		funcs[name] = count
 	}

@@ -37,6 +37,8 @@ Jsonnet code can call native functions that the host application registers at ru
 * Command line: `--native-func nextID` or `--native-func hash:2`, repeatable.
 * Editor settings: `native_functions = { nextID = 0, hash = 2 }`.
 
+The parameter count can be at most 64. Larger values are rejected with an error.
+
 ## Contributing
 
 Contributions are more than welcome and I will try my best to be prompt

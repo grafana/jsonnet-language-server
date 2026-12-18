@@ -374,7 +374,27 @@ func TestConfiguration_NativeFunctions(t *testing.T) {
 		{
 			name:        "count is negative",
 			value:       map[string]interface{}{"nextID": float64(-1)},
-			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected a non-negative integer. got: -1",
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: -1",
+		},
+		{
+			name:     "count at the maximum",
+			value:    map[string]interface{}{"nextID": float64(64)},
+			expected: map[string]int{"nextID": 64},
+		},
+		{
+			name:        "count above the maximum",
+			value:       map[string]interface{}{"nextID": float64(65)},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 65",
+		},
+		{
+			name:        "count is huge",
+			value:       map[string]interface{}{"nextID": float64(1e18)},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 1e+18",
+		},
+		{
+			name:        "count is huge int",
+			value:       map[string]interface{}{"nextID": 2000000000},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 2000000000",
 		},
 	}
 
@@ -406,9 +426,13 @@ func TestParseNativeFunction(t *testing.T) {
 		{spec: "hash:3", expectedName: "hash", expectedParams: 3},
 		{spec: "", expectedErr: `invalid native function "": missing name`},
 		{spec: ":2", expectedErr: `invalid native function ":2": missing name`},
-		{spec: "hash:two", expectedErr: `invalid native function "hash:two": parameter count must be a non-negative integer`},
-		{spec: "hash:-1", expectedErr: `invalid native function "hash:-1": parameter count must be a non-negative integer`},
-		{spec: "hash:", expectedErr: `invalid native function "hash:": parameter count must be a non-negative integer`},
+		{spec: "hash:two", expectedErr: `invalid native function "hash:two": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:-1", expectedErr: `invalid native function "hash:-1": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:64", expectedName: "hash", expectedParams: 64},
+		{spec: "hash:65", expectedErr: `invalid native function "hash:65": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:999999999999", expectedErr: `invalid native function "hash:999999999999": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:99999999999999999999999", expectedErr: `invalid native function "hash:99999999999999999999999": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:", expectedErr: `invalid native function "hash:": parameter count must be an integer between 0 and 64`},
 	}
 
 	for _, tc := range testCases {
