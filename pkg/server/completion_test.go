@@ -806,3 +806,46 @@ func TestCompletion(t *testing.T) {
 		})
 	}
 }
+
+func TestCompletionInsideArray(t *testing.T) {
+	for _, tc := range []struct {
+		before, insert, after string
+		wantField             bool
+	}{
+		{"[obj", ".", "]", true},
+		{"[obj.field", ",", "2]", false},
+		{"[obj", ".f", "]", false},
+		{"[[obj", ".", "]]", true},
+		{"['text [obj", ".", "]']", false},
+		{"[ /* [obj", ".", "] */ 1]", false},
+	} {
+		t.Run(tc.before+tc.insert, func(t *testing.T) {
+			before := "local obj = { field: 1 }; " + tc.before
+			server, uri := testServerWithFile(t, completionTestStdlib, before+tc.after)
+
+			ctx := context.Background()
+			err := server.DidChange(ctx, &protocol.DidChangeTextDocumentParams{
+				ContentChanges: []protocol.TextDocumentContentChangeEvent{{Text: before + tc.insert + tc.after}},
+				TextDocument: protocol.VersionedTextDocumentIdentifier{
+					TextDocumentIdentifier: protocol.TextDocumentIdentifier{URI: uri},
+					Version:                2,
+				},
+			})
+			require.NoError(t, err)
+			result, err := server.Completion(ctx, &protocol.CompletionParams{
+				TextDocumentPositionParams: protocol.TextDocumentPositionParams{
+					TextDocument: protocol.TextDocumentIdentifier{URI: uri},
+					Position:     protocol.Position{Character: uint32(len(before) + len(tc.insert))},
+				},
+			})
+			require.NoError(t, err)
+			require.NotNil(t, result)
+			if !tc.wantField {
+				assert.Empty(t, result.Items)
+				return
+			}
+			require.Len(t, result.Items, 1)
+			assert.Equal(t, "obj.field", result.Items[0].Detail)
+		})
+	}
+}
