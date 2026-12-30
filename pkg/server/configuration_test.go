@@ -338,3 +338,113 @@ func TestConfiguration_Formatting(t *testing.T) {
 		})
 	}
 }
+
+func TestConfiguration_NativeFunctions(t *testing.T) {
+	testCases := []struct {
+		name        string
+		value       interface{}
+		expected    map[string]int
+		expectedErr string
+	}{
+		{
+			name:     "valid",
+			value:    map[string]interface{}{"nextID": float64(0), "hash": float64(2), "count": 1},
+			expected: map[string]int{"nextID": 0, "hash": 2, "count": 1},
+		},
+		{
+			name:     "empty",
+			value:    map[string]interface{}{},
+			expected: map[string]int{},
+		},
+		{
+			name:        "not an object",
+			value:       []interface{}{"nextID"},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions. expected json object. got: []interface {}",
+		},
+		{
+			name:        "count is not a number",
+			value:       map[string]interface{}{"nextID": "0"},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected integer. got: string",
+		},
+		{
+			name:        "count is fractional",
+			value:       map[string]interface{}{"nextID": 1.5},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected integer. got: 1.5",
+		},
+		{
+			name:        "count is negative",
+			value:       map[string]interface{}{"nextID": float64(-1)},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: -1",
+		},
+		{
+			name:     "count at the maximum",
+			value:    map[string]interface{}{"nextID": float64(64)},
+			expected: map[string]int{"nextID": 64},
+		},
+		{
+			name:        "count above the maximum",
+			value:       map[string]interface{}{"nextID": float64(65)},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 65",
+		},
+		{
+			name:        "count is huge",
+			value:       map[string]interface{}{"nextID": float64(1e18)},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 1e+18",
+		},
+		{
+			name:        "count is huge int",
+			value:       map[string]interface{}{"nextID": 2000000000},
+			expectedErr: "JSON RPC invalid params: native_functions parsing failed: unsupported settings value for native_functions.nextID. expected an integer between 0 and 64. got: 2000000000",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := testServer(t, nil)
+			err := s.DidChangeConfiguration(context.TODO(), &protocol.DidChangeConfigurationParams{
+				Settings: map[string]interface{}{"native_functions": tc.value},
+			})
+			if tc.expectedErr != "" {
+				assert.EqualError(t, err, tc.expectedErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expected, s.configuration.NativeFunctions)
+		})
+	}
+}
+
+func TestParseNativeFunction(t *testing.T) {
+	testCases := []struct {
+		spec           string
+		expectedName   string
+		expectedParams int
+		expectedErr    string
+	}{
+		{spec: "nextID", expectedName: "nextID"},
+		{spec: "nextID:0", expectedName: "nextID"},
+		{spec: "hash:3", expectedName: "hash", expectedParams: 3},
+		{spec: "", expectedErr: `invalid native function "": missing name`},
+		{spec: ":2", expectedErr: `invalid native function ":2": missing name`},
+		{spec: "hash:two", expectedErr: `invalid native function "hash:two": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:-1", expectedErr: `invalid native function "hash:-1": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:64", expectedName: "hash", expectedParams: 64},
+		{spec: "hash:65", expectedErr: `invalid native function "hash:65": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:999999999999", expectedErr: `invalid native function "hash:999999999999": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:99999999999999999999999", expectedErr: `invalid native function "hash:99999999999999999999999": parameter count must be an integer between 0 and 64`},
+		{spec: "hash:", expectedErr: `invalid native function "hash:": parameter count must be an integer between 0 and 64`},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.spec, func(t *testing.T) {
+			name, params, err := ParseNativeFunction(tc.spec)
+			if tc.expectedErr != "" {
+				assert.EqualError(t, err, tc.expectedErr)
+				return
+			}
+			assert.NoError(t, err)
+			assert.Equal(t, tc.expectedName, name)
+			assert.Equal(t, tc.expectedParams, params)
+		})
+	}
+}
