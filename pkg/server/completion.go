@@ -36,14 +36,6 @@ func (s *Server) Completion(_ context.Context, params *protocol.CompletionParams
 		return nil, nil
 	}
 
-	searchStack, err := processing.FindNodeByPosition(doc.AST, position.ProtocolToAST(params.Position))
-	if err != nil {
-		log.Errorf("Completion: error computing node: %v", err)
-		return nil, nil
-	}
-
-	vm := s.getVM(doc.Item.URI.SpanURI().Filename())
-
 	// Inside parentheses, search for completions as if the content was on a separate line
 	// e.g., this enables completion in function arguments
 	if strings.LastIndex(line, "(") > strings.LastIndex(line, ")") {
@@ -56,7 +48,27 @@ func (s *Server) Completion(_ context.Context, params *protocol.CompletionParams
 		line = lastArg
 	}
 
-	items := s.completionFromStack(line, searchStack, vm, params.Position)
+	lineWords := splitWords(line)
+	lastWord := lineWords[len(lineWords)-1]
+	loc := position.ProtocolToAST(params.Position)
+	// After typing a dot in [obj], the cursor can be past the array in the
+	// last valid AST. Look up the opening bracket instead.
+	bracketed := strings.HasPrefix(lastWord, "[") && strings.HasSuffix(lastWord, ".")
+	if bracketed {
+		loc.Column -= len(lastWord)
+	}
+	searchStack, err := processing.FindNodeByPosition(doc.AST, loc)
+	if err != nil {
+		log.Errorf("Completion: error computing node: %v", err)
+		return nil, nil
+	}
+	// Don't strip brackets in strings or comments.
+	if array, ok := searchStack.Peek().(*ast.Array); bracketed && ok && array.Loc().Begin == loc {
+		lastWord = strings.TrimLeft(lastWord, "[")
+	}
+
+	vm := s.getVM(doc.Item.URI.SpanURI().Filename())
+	items := s.completionFromStack(line, lastWord, searchStack, vm, params.Position)
 	return &protocol.CompletionList{IsIncomplete: false, Items: items}, nil
 }
 
@@ -70,9 +82,7 @@ func getCompletionLine(fileContent string, position protocol.Position) string {
 	return line
 }
 
-func (s *Server) completionFromStack(line string, stack *nodestack.NodeStack, vm *jsonnet.VM, position protocol.Position) []protocol.CompletionItem {
-	lineWords := splitWords(line)
-	lastWord := lineWords[len(lineWords)-1]
+func (s *Server) completionFromStack(line, lastWord string, stack *nodestack.NodeStack, vm *jsonnet.VM, position protocol.Position) []protocol.CompletionItem {
 	lastWord = strings.TrimRight(lastWord, ",;") // Ignore trailing commas and semicolons, they can present when someone is modifying an existing line
 	lastWord = strings.TrimSpace(lastWord)
 
