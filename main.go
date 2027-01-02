@@ -98,7 +98,7 @@ func main() {
 	s := server.NewServer(name, version, client, config)
 
 	conn.Go(ctx, protocol.Handlers(
-		protocol.ServerHandler(s, jsonrpc2.MethodNotFound)))
+		hideSignatureHelpCapability(protocol.ServerHandler(s, jsonrpc2.MethodNotFound))))
 	<-conn.Done()
 	if err := conn.Err(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -111,4 +111,42 @@ func getArgValue(i int) string {
 		log.Fatalf("Expected value for option %s but found none.", os.Args[i])
 	}
 	return os.Args[i+1]
+}
+
+type capabilitiesWithoutSignatureHelp struct {
+	protocol.ServerCapabilities
+	SignatureHelpProvider *protocol.SignatureHelpOptions `json:"signatureHelpProvider,omitempty"`
+}
+
+type initializeResultWithoutSignatureHelp struct {
+	Capabilities capabilitiesWithoutSignatureHelp `json:"capabilities"`
+	ServerInfo   interface{}                      `json:"serverInfo,omitempty"`
+}
+
+func omitSignatureHelpCapability(res *protocol.InitializeResult) interface{} {
+	if res == nil {
+		return nil
+	}
+	return initializeResultWithoutSignatureHelp{
+		Capabilities: capabilitiesWithoutSignatureHelp{
+			ServerCapabilities: res.Capabilities,
+		},
+		ServerInfo: res.ServerInfo,
+	}
+}
+
+func hideSignatureHelpCapability(handler jsonrpc2.Handler) jsonrpc2.Handler {
+	return func(ctx context.Context, reply jsonrpc2.Replier, req jsonrpc2.Request) error {
+		if req.Method() != "initialize" {
+			return handler(ctx, reply, req)
+		}
+		return handler(ctx, func(ctx context.Context, result interface{}, err error) error {
+			if err == nil {
+				if res, ok := result.(*protocol.InitializeResult); ok {
+					result = omitSignatureHelpCapability(res)
+				}
+			}
+			return reply(ctx, result, err)
+		}, req)
+	}
 }
